@@ -29,6 +29,7 @@
     { key: "currentCTC", keys: ["current ctc", "current salary", "present ctc", "current compensation"] },
     { key: "expectedCTC", keys: ["expected ctc", "expected salary", "desired salary", "salary expectation", "expected compensation"] },
     { key: "noticePeriod", keys: ["notice period", "notice", "joining", "availability"] },
+    { key: "authorization", keys: ["work authorization", "authorization to work", "authorized to work", "legally authorized", "right to work", "work permit", "visa status", "visa type", "visa sponsorship", "require sponsorship", "need sponsorship", "sponsorship required", "work authorization status"] },
     { key: "linkedin", keys: ["linkedin", "linked-in"] },
     { key: "github", keys: ["github", "git hub"] },
     { key: "portfolio", keys: ["portfolio"] },
@@ -360,12 +361,13 @@
         Object.entries(stored || {}).filter(([k]) => !k.startsWith("__"))
       );
       const hasStored = Object.keys(data).some((k) => data[k] !== "" && data[k] != null);
-      if (hasStored) return { ...EMPTY_PROFILE, ...DEFAULT_PROFILE_EMPTY, ...data };
+      if (hasStored) return { ...EMPTY_PROFILE, ...data };
     } catch (e) { /* storage unavailable (edge cases) */ }
-    return { ...EMPTY_PROFILE, ...DEFAULT_PROFILE_EMPTY };
+    return { ...EMPTY_PROFILE };
   }
 
-  // No hard-coded data — empty shape only. Real values come from chrome.storage.
+  // Self-contained empty shape so content.js also works when injected alone
+  // (manifest content script / keyboard shortcut), without profile.js.
   const EMPTY_PROFILE = {
     firstName: "", lastName: "", fullName: "", email: "", phone: "",
     address: "", street: "", city: "", state: "", zip: "", country: "",
@@ -374,9 +376,6 @@
     github: "", portfolio: "", website: "", skills: "", summary: "", coverLetter: "",
     authorization: "",
   };
-  // Injected DEFAULT_PROFILE is empty now; keep for key-list compatibility.
-  const DEFAULT_PROFILE_EMPTY = (typeof DEFAULT_PROFILE !== "undefined" && DEFAULT_PROFILE) || {};
-  const DEFAULT_PROFILE_FALLBACK = { ...EMPTY_PROFILE, ...DEFAULT_PROFILE_EMPTY };
 
   function splitFullName(full) {
     const parts = (full || "").trim().split(/\s+/).filter(Boolean);

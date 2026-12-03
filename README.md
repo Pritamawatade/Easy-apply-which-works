@@ -1,6 +1,6 @@
 # Quick Job Apply Autofill
 
-One-click Chrome extension that autofills job application forms (Workday, Greenhouse, Lever, etc.) with your saved profile — name, email, phone, address, job info, CTC, links, skills, summary, cover letter.
+One-click Chrome extension that autofills job application forms (Workday, Greenhouse, Lever, etc.) with your saved profile — name, email, phone, address, job info, CTC, work authorization, links, skills, summary, cover letter.
 
 Your info is stored only in `chrome.storage.local` in your own browser. Nothing is uploaded anywhere.
 
@@ -18,3 +18,10 @@ Your info is stored only in `chrome.storage.local` in your own browser. Nothing 
 6. Pin the extension (puzzle icon in toolbar → pin **Quick Job Apply Autofill**).
 7. Click the extension icon → fill in your details once → click **Save info**.
 8. Open any job application form → click the extension icon → **Start Filling**.
+
+### Keyboard shortcuts
+
+- `Alt+Shift+F` — fill the current page without opening the popup.
+- `Alt+Shift+A` — open the extension popup.
+
+You can change or remove these at `chrome://extensions/shortcuts`.

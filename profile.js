@@ -5,6 +5,7 @@
 // chrome.storage.local and reused on every page via Start Filling.
 // To reset, use "Clear saved info" in the popup.
 // ============================================================
+// Exported for the popup (popup.html loads this file).
 const DEFAULT_PROFILE = {
   firstName: "",
   lastName: "",

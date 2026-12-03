@@ -12,7 +12,7 @@ const FIELDS = [
   ["noticePeriod", "Notice period"], ["linkedin", "LinkedIn"],
   ["github", "GitHub"], ["portfolio", "Portfolio"],
   ["website", "Website"], ["skills", "Skills (comma separated)"], ["summary", "Summary"],
-  ["coverLetter", "Cover letter"],
+  ["coverLetter", "Cover letter"], ["authorization", "Work authorization"],
 ];
 
 const form = document.getElementById("form");
@@ -84,6 +84,9 @@ for (const [key, label] of FIELDS) {
   if (key === "skills") {
     inp.placeholder = "e.g. JavaScript, React, Node.js, SQL, Git";
     inp.rows = 2;
+  }
+  if (key === "authorization") {
+    inp.placeholder = "e.g. Yes / No / Citizen / Require sponsorship";
   }
   if (isTextarea) l.classList.add("full");
   l.appendChild(inp);
@@ -206,7 +209,7 @@ document.getElementById("fillBtn").addEventListener("click", async () => {
     // Ensure content script is injected (handles SPAs / late loads,
     // Shadow-DOM pages like SmartRecruiters oneclick-ui, and iframes)
     try {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["profile.js", "content.js"] });
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["content.js"] });
     } catch (e) { /* already injected — ignore */ }
     // Run fill in EVERY frame (top + iframes). tabs.sendMessage only reaches
     // the top frame, so forms inside iframes would be missed.
