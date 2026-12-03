@@ -11,7 +11,7 @@ const FIELDS = [
   ["currentCTC", "Current CTC"], ["expectedCTC", "Expected CTC"],
   ["noticePeriod", "Notice period"], ["linkedin", "LinkedIn"],
   ["github", "GitHub"], ["portfolio", "Portfolio"],
-  ["website", "Website"], ["summary", "Summary"],
+  ["website", "Website"], ["skills", "Skills (comma separated)"], ["summary", "Summary"],
   ["coverLetter", "Cover letter"],
 ];
 
@@ -71,15 +71,21 @@ function scheduleDraftSave() {
 }
 
 // Build inputs
+const TEXTAREA_KEYS = ["skills", "summary", "coverLetter"];
 for (const [key, label] of FIELDS) {
   const l = document.createElement("label");
   l.textContent = label;
-  const inp = key === "summary" || key === "coverLetter"
+  const isTextarea = TEXTAREA_KEYS.includes(key);
+  const inp = isTextarea
     ? document.createElement("textarea")
     : document.createElement("input");
   inp.id = "f_" + key;
   inp.dataset.key = key;
-  if (key === "summary" || key === "coverLetter") l.classList.add("full");
+  if (key === "skills") {
+    inp.placeholder = "e.g. JavaScript, React, Node.js, SQL, Git";
+    inp.rows = 2;
+  }
+  if (isTextarea) l.classList.add("full");
   l.appendChild(inp);
   form.appendChild(l);
 }
@@ -149,6 +155,12 @@ document.getElementById("sidePanelBtn")?.addEventListener("click", async () => {
 document.getElementById("saveBtn").addEventListener("click", async () => {
   const data = {};
   document.querySelectorAll("[data-key]").forEach((el) => (data[el.dataset.key] = el.value.trim()));
+  // Normalize skills to a clean comma-separated list: "a, b, c"
+  if (data.skills) {
+    data.skills = data.skills.split(",").map((s) => s.trim()).filter(Boolean).join(", ");
+    const skillsEl = document.querySelector('[data-key="skills"]');
+    if (skillsEl) skillsEl.value = data.skills;
+  }
   // Auto-derive fullName so single "Full name" fields still work.
   if (!data.fullName && (data.firstName || data.lastName)) {
     data.fullName = `${data.firstName || ""} ${data.lastName || ""}`.trim();

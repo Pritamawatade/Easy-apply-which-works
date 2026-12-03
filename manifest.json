@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Quick Job Apply Autofill",
-  "version": "1.0.0",
-  "description": "One-click autofill for job application forms. Click Start Filling and it fills name, email, phone, address, job info, etc.",
+  "version": "1.1.0",
+  "description": "One-click autofill for job application forms. Click Start Filling and it fills name, email, phone, address, job info, skills, etc.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
   "host_permissions": ["<all_urls>"],
   "action": {

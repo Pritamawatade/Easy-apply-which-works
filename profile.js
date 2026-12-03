@@ -29,6 +29,7 @@ const DEFAULT_PROFILE = {
   github: "",
   portfolio: "",
   website: "",
+  skills: "", // comma-separated, e.g. "JavaScript, React, SQL"
   summary: "",
   coverLetter: "",
   authorization: "" // work authorization / visa sponsorship helper

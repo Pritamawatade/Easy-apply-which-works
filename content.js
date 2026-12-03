@@ -33,6 +33,7 @@
     { key: "github", keys: ["github", "git hub"] },
     { key: "portfolio", keys: ["portfolio"] },
     { key: "website", keys: ["website", "personal site", "blog url", "web site", "homepage", "url"] },
+    { key: "skills", keys: ["skills", "key skills", "technical skills", "core skills", "skill set", "skillset", "competencies", "competency", "areas of expertise", "expertise", "technologies", "tech stack", "primary skills", "skill"] },
     { key: "summary", keys: ["summary", "about you", "about me", "profile summary", "bio", "tell us about yourself", "brief intro", "message to hiring", "message to the hiring", "cover message"] },
     { key: "coverLetter", keys: ["cover letter", "coverletter", "why should we hire", "why do you want", "motivation", "additional information"] },
   ];
@@ -150,7 +151,7 @@
       // class hints like "first-name-input" (low quality, but helps custom els)
       if (el.className && typeof el.className === "string") {
         for (const c of el.className.split(/\s+/).slice(0, 8)) {
-          if (/name|mail|phone|tel|city|country|addr|city|zip|post|gender|company|linkedin|github/i.test(c)) push(c);
+          if (/name|mail|phone|tel|city|country|addr|city|zip|post|gender|company|linkedin|github|skill/i.test(c)) push(c);
         }
       }
       push(el.autocomplete);
@@ -275,6 +276,34 @@
     const tag = el.tagName;
     if (tag === "SELECT") {
       const opts = [...el.options];
+      // Multi-select (common for "skills" pickers): tick every matching option.
+      if (el.multiple) {
+        const wanted = String(value).split(",").map((s) => s.trim()).filter(Boolean);
+        let any = false;
+        for (const w of wanted) {
+          const raw = w.toLowerCase();
+          // Exact match first (raw, then normalized) so "JavaScript" never
+          // picks "Java" just because it appears earlier in the list.
+          let hit = opts.find((o) => (o.text || "").trim().toLowerCase() === raw || (o.value || "").trim().toLowerCase() === raw)
+            || opts.find((o) => norm(o.text) === norm(w) || norm(o.value) === norm(w));
+          // Fallback: whole-word containment (avoids "Django" -> "Go").
+          if (!hit) {
+            const lv = norm(w);
+            hit = lv && opts.find((o) => {
+              const t = norm(o.text);
+              return t && (t.startsWith(lv + " ") || t.endsWith(" " + lv) || t.includes(" " + lv + " "));
+            });
+          }
+          if (hit) { hit.selected = true; any = true; }
+        }
+        if (any) {
+          el.focus && el.focus();
+          fire(el, "input", InputEvent, { data: value });
+          fire(el, "change", Event);
+          el.blur && el.blur();
+        }
+        return any;
+      }
       const lv = norm(value);
       let hit = opts.find((o) => norm(o.text) === lv || norm(o.value) === lv)
         || opts.find((o) => { const t = norm(o.text); return t && (t.includes(lv) || lv.includes(t)); });
@@ -342,7 +371,7 @@
     address: "", street: "", city: "", state: "", zip: "", country: "",
     dob: "", gender: "", jobTitle: "", company: "", experience: "",
     currentCTC: "", expectedCTC: "", noticePeriod: "", linkedin: "",
-    github: "", portfolio: "", website: "", summary: "", coverLetter: "",
+    github: "", portfolio: "", website: "", skills: "", summary: "", coverLetter: "",
     authorization: "",
   };
   // Injected DEFAULT_PROFILE is empty now; keep for key-list compatibility.
@@ -354,6 +383,27 @@
     if (parts.length === 0) return {};
     if (parts.length === 1) return { firstName: parts[0] };
     return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
+  }
+
+  // Detect numbered single-skill slots ("Skill 1", "Skill 2", "Skill one").
+  // Returns the slot number, or 0 for a general skills field.
+  function numberedSkillIndex(el) {
+    const parts = [];
+    try {
+      parts.push(el.name, el.id, el.placeholder, el.getAttribute && el.getAttribute("aria-label"));
+      if (el.id) {
+        const lbl = (el.ownerDocument || document).querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        if (lbl) parts.push(lbl.innerText);
+      }
+      const wrap = el.closest && el.closest("label");
+      if (wrap) parts.push(wrap.innerText);
+    } catch (e) { /* ignore */ }
+    const sig = norm(parts.filter(Boolean).join(" "));
+    const m = sig.match(/\bskill\s*([1-9])\b|\bskill\s*(one|two|three|four|five|six|seven|eight|nine)\b/);
+    if (!m) return 0;
+    if (m[1]) return Number(m[1]);
+    const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+    return words[m[2]] || 0;
   }
 
   async function fillAll() {
@@ -372,6 +422,7 @@
     const els = deepCollectFillable(document);
     let filled = 0, skipped = 0;
     const details = [];
+    const skillValues = (profile.skills || "").split(",").map((s) => s.trim()).filter(Boolean);
     for (const el of els) {
       try {
         if (el.disabled || el.readOnly) continue;
@@ -389,7 +440,12 @@
         if (cur && el.tagName !== "SELECT") { skipped++; continue; } // don't clobber user-typed values
         const key = matchField(el, profile);
         if (key && profile[key]) {
-          if (setValue(el, profile[key])) {
+          let value = profile[key];
+          if (key === "skills") {
+            const slot = numberedSkillIndex(el);
+            if (slot) value = skillValues[slot - 1] || "";
+          }
+          if (value && setValue(el, value)) {
             filled++;
             try {
               el.style.outline = "2px solid #22c55e";
