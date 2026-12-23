@@ -17,7 +17,7 @@ Your info and resume are stored only in `chrome.storage.local` in your own brows
 5. Select the cloned `autofill_extension` folder (the one containing `manifest.json`) and click Open/Select.
 6. Pin the extension (puzzle icon in toolbar → pin **Quick Job Apply Autofill**).
 7. Click the extension icon → fill in your details once → click **Save info**.
-8. In the same popup, click **Choose file** in the resume box and pick your resume (PDF/DOC/DOCX, up to 10 MB). It is saved in this browser and reused on every site.
+8. In the same popup, click **Choose file** in the resume box. A small picker window opens (the native file dialog closes an action popup on some systems like Wayland, so picking happens in its own window) — pick your resume (PDF/DOC/DOCX, up to 10 MB). It is saved in this browser and reused on every site.
 9. Open any job application form → click the extension icon → **Start Filling** (fills fields and attaches your resume) or **Upload Resume** (attaches the resume only).
 
 ### Resume upload notes

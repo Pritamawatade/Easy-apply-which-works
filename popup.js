@@ -22,10 +22,9 @@ const firstRunHint = document.getElementById("firstRunHint");
 const draftHint = document.getElementById("draftHint");
 
 // Saved resume (base64 in chrome.storage.local under a meta key so the
-// profile readers ignore it). Picked once in the popup, reused on every page.
+// profile readers ignore it). Picked once in a dedicated picker window,
+// reused on every page.
 const RESUME_KEY = "__qja_resume";
-const MAX_RESUME_BYTES = 10 * 1024 * 1024;
-const resumeFile = document.getElementById("resumeFile");
 const resumePickBtn = document.getElementById("resumePickBtn");
 const resumeRemoveBtn = document.getElementById("resumeRemoveBtn");
 const resumeName = document.getElementById("resumeName");
@@ -144,31 +143,6 @@ async function loadResume() {
   renderResume();
 }
 
-function guessMime(name) {
-  const ext = (String(name).split(".").pop() || "").toLowerCase();
-  return {
-    pdf: "application/pdf",
-    doc: "application/msword",
-    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    rtf: "application/rtf",
-    txt: "text/plain",
-    odt: "application/vnd.oasis.opendocument.text",
-  }[ext] || "application/octet-stream";
-}
-
-function readFileAsBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const comma = dataUrl.indexOf(",");
-      resolve(comma >= 0 ? dataUrl.slice(comma + 1) : "");
-    };
-    reader.onerror = () => reject(reader.error || new Error("read failed"));
-    reader.readAsDataURL(file);
-  });
-}
-
 async function loadProfile() {
   let stored = {};
   try { stored = await chrome.storage.local.get(null); } catch (e) {}
@@ -204,36 +178,37 @@ loadProfile();
 loadResume();
 form.addEventListener("input", scheduleDraftSave);
 
-resumePickBtn?.addEventListener("click", () => resumeFile?.click());
-
-resumeFile?.addEventListener("change", async () => {
-  const file = resumeFile.files?.[0];
-  resumeFile.value = ""; // allow re-picking the same file later
-  if (!file) return;
-  if (file.size > MAX_RESUME_BYTES) {
-    if (resumeHint) resumeHint.textContent = `Resume is too large (${formatBytes(file.size)}). Max 10 MB.`;
-    return;
-  }
-  if (resumeHint) resumeHint.textContent = "Saving resume…";
+// The OS file dialog can close the action popup (notably on Wayland), which
+// would abort resume picking before anything is saved. Open a dedicated
+// picker window from the background worker instead.
+resumePickBtn?.addEventListener("click", async () => {
+  if (resumeHint) resumeHint.textContent = "Opening resume picker…";
   try {
-    const data = await readFileAsBase64(file);
-    if (!data) throw new Error("empty file");
-    const resume = {
-      name: file.name || "resume.pdf",
-      type: file.type || guessMime(file.name || ""),
-      size: file.size,
-      lastModified: file.lastModified || Date.now(),
-      data,
-      savedAt: Date.now(),
-    };
-    await chrome.storage.local.set({ [RESUME_KEY]: resume });
-    savedResume = resume;
-    renderResume();
-    if (resumeHint) resumeHint.textContent = `Saved ✓ ${file.name} — auto-attached when you fill or click Upload Resume.`;
+    const res = await chrome.runtime.sendMessage({ action: "OPEN_RESUME_PICKER" });
+    if (!res?.ok) throw new Error("picker failed");
   } catch (e) {
-    if (resumeHint) resumeHint.textContent = "Could not save resume — try a smaller file or check browser storage.";
+    try {
+      await chrome.windows.create({ url: chrome.runtime.getURL("resume.html"), type: "popup", width: 520, height: 320, focused: true });
+    } catch (e2) {
+      if (resumeHint) resumeHint.textContent = "Could not open resume picker — try again or use Open in tab.";
+    }
   }
 });
+
+// Reflect picks made in the separate picker window while this page stays open
+// (side panel / pop-out tab).
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes?.[RESUME_KEY]) return;
+    savedResume = changes[RESUME_KEY].newValue || null;
+    renderResume();
+    if (resumeHint) {
+      resumeHint.textContent = savedResume?.name
+        ? `Saved ✓ ${savedResume.name} — auto-attached when you fill or click Upload Resume.`
+        : RESUME_HINT_DEFAULT;
+    }
+  });
+} catch (e) { /* ignore */ }
 
 resumeRemoveBtn?.addEventListener("click", async () => {
   try { await chrome.storage.local.remove(RESUME_KEY); } catch (e) {}
