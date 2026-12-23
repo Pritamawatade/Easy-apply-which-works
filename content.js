@@ -405,6 +405,142 @@
     return words[m[2]] || 0;
   }
 
+  // ---- Resume upload: find the upload field and attach the saved file ----
+  // The resume is picked once in the popup and stored as base64 in
+  // chrome.storage.local. Here we rebuild it as a File and attach it to the
+  // page's file input via DataTransfer (the only way browsers allow scripts
+  // to attach a file without opening the native file picker).
+  const RESUME_KEY = "__qja_resume";
+
+  async function getResume() {
+    try {
+      const stored = await chrome.storage.local.get(RESUME_KEY);
+      return stored?.[RESUME_KEY] || null;
+    } catch (e) { return null; }
+  }
+
+  function resumeToFile(resume) {
+    const raw = atob(resume.data || "");
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return new File([bytes], resume.name || "resume.pdf", {
+      type: resume.type || "application/pdf",
+      lastModified: resume.lastModified || Date.now(),
+    });
+  }
+
+  function acceptsResume(el) {
+    const accept = ((el.getAttribute && el.getAttribute("accept")) || "").toLowerCase();
+    if (!accept) return true;
+    const allowsDocs = /resume|cv|pdf|doc|word|rtf|odt|text|octet-stream/.test(accept);
+    if (allowsDocs) return true;
+    // Skip photo/avatar-only inputs so we don't attach the resume to a photo field.
+    const imageOnly = /image\/|\.(jpe?g|png|gif|webp|heic|bmp|svg)\b/.test(accept);
+    return !imageOnly;
+  }
+
+  function fileInputScore(el) {
+    let score = 0;
+    const accept = ((el.getAttribute && el.getAttribute("accept")) || "").toLowerCase();
+    let sig = "";
+    try { sig = signalsFor(el).join(" "); } catch (e) { /* ignore */ }
+    const all = sig + " " + accept;
+    if (/resume|curriculum|\bcv\b/.test(all)) score += 20;
+    if (/\.pdf\b|\bpdf\b|docx?|msword|wordprocessing/.test(all)) score += 3;
+    if (/upload|attach|application/.test(all)) score += 1;
+    if (/photo|avatar|profile picture|headshot|passport/.test(sig)) score -= 10;
+    if (accept && /image\//.test(accept)) score -= 10;
+    return score;
+  }
+
+  function collectResumeInputs() {
+    let all = [];
+    try { all = deepCollectFillable(document); } catch (e) { return []; }
+    return all.filter((el) => {
+      try {
+        if (!el || el.tagName !== "INPUT") return false;
+        if ((el.type || "").toLowerCase() !== "file") return false;
+        if (el.disabled) return false;
+        return acceptsResume(el);
+      } catch (e) { return false; }
+    });
+  }
+
+  function attachFileToInput(input, file) {
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      try {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "files")?.set;
+        if (setter) setter.call(input, dt.files);
+        else input.files = dt.files;
+      } catch (e) {
+        try { input.files = dt.files; } catch (e2) { return false; }
+      }
+      if (!input.files || input.files.length === 0) return false;
+      fire(input, "input", InputEvent, { data: null });
+      fire(input, "change", Event);
+      return !!(input.files && input.files.length > 0);
+    } catch (e) { return false; }
+  }
+
+  // Last-resort fallback for custom dropzones with no visible <input type=file>.
+  function attachViaDropzone(file) {
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const selector = [
+        "[class*='drop' i]", "[data-testid*='drop' i]", "[data-test*='drop' i]",
+        "[class*='upload' i]", "[data-testid*='upload' i]", "[data-test*='upload' i]",
+        "[aria-label*='upload' i]", "[aria-label*='resume' i]",
+      ].join(",");
+      const nodes = Array.from(document.querySelectorAll(selector)).slice(0, 40);
+      const target = nodes.find((n) => {
+        const t = textOf(n) + " " + (n.getAttribute("class") || "") + " " + (n.getAttribute("aria-label") || "");
+        return /drop|upload|attach|resume|cv|file/i.test(t);
+      });
+      if (!target) return false;
+      const init = { bubbles: true, cancelable: true, composed: true, dataTransfer: dt };
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        try { target.dispatchEvent(new DragEvent(type, init)); }
+        catch (e) { try { target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true })); } catch (e2) { /* ignore */ } }
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
+  async function uploadResume(opts) {
+    opts = opts || {};
+    const resume = await getResume();
+    if (!resume || !resume.data) return { attached: false, reason: "no-resume" };
+    const fileName = resume.name || "resume.pdf";
+    let file;
+    try { file = resumeToFile(resume); }
+    catch (e) { return { attached: false, reason: "bad-resume", name: fileName }; }
+
+    const inputs = collectResumeInputs();
+    if (!inputs.length) {
+      const dropped = attachViaDropzone(file);
+      return dropped
+        ? { attached: true, name: fileName, method: "dropzone" }
+        : { attached: false, reason: "no-upload-field", name: fileName };
+    }
+
+    // Pick the input most likely meant for the resume (hidden inputs included).
+    let best = null, bestScore = -Infinity;
+    for (const el of inputs) {
+      const score = fileInputScore(el);
+      if (score > bestScore) { best = el; bestScore = score; }
+    }
+    if (!opts.force && best.files && best.files.length > 0) {
+      return { attached: false, skipped: true, reason: "already-set", name: best.files[0]?.name || "" };
+    }
+    const ok = attachFileToInput(best, file);
+    return ok
+      ? { attached: true, name: fileName, method: "input" }
+      : { attached: false, reason: "attach-failed", name: fileName };
+  }
+
   async function fillAll() {
     const profile = await getProfile();
     const hasData = Object.values(profile).some((v) => typeof v === "string" ? v.trim() !== "" : v != null);
@@ -455,14 +591,23 @@
         }
       } catch (e) { /* per-field fault tolerance */ }
     }
-    return { filled, skipped, total: els.length, details };
+    // Auto-attach the saved resume if this frame has an upload field.
+    // Never let a resume hiccup break field filling.
+    let resume = null;
+    try { resume = await uploadResume(); } catch (e) { /* ignore */ }
+    return { filled, skipped, total: els.length, details, resume };
   }
 
   window.__qja_fill = fillAll;
+  window.__qja_uploadResume = uploadResume;
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.action === "FILL") {
       fillAll().then(sendResponse);
+      return true; // async
+    }
+    if (msg?.action === "UPLOAD_RESUME") {
+      uploadResume({ force: !!msg.force }).then(sendResponse);
       return true; // async
     }
     if (msg?.action === "PING") sendResponse({ ok: true });
