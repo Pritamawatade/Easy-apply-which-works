@@ -309,6 +309,77 @@ document.getElementById("clearBtn").addEventListener("click", async () => {
   status.textContent = "Cleared. Fill and Save again to reuse.";
 });
 
+function resumeSummary(resume) {
+  if (!resume) return "";
+  if (resume.attached) return `Resume attached ✓ (${resume.name})`;
+  if (resume.reason === "already-set") return `Resume already attached (${resume.name})`;
+  if (resume.reason === "no-upload-field") return "Resume upload field not found";
+  if (resume.reason === "attach-failed" || resume.reason === "bad-resume") return "Could not attach resume";
+  return ""; // no resume saved -> don't mention it
+}
+
+function pickResumeResult(frames) {
+  const rs = (frames || []).map((f) => f?.resume).filter(Boolean);
+  return rs.find((r) => r.attached)
+    || rs.find((r) => r.reason === "already-set")
+    || rs.find((r) => r.reason === "attach-failed" || r.reason === "bad-resume")
+    || rs.find((r) => r.reason === "no-upload-field")
+    || null;
+}
+
+document.getElementById("uploadResumeBtn").addEventListener("click", async () => {
+  status.textContent = "Uploading resume…";
+  try {
+    let stored = {};
+    try { stored = await chrome.storage.local.get(RESUME_KEY); } catch (e) {}
+    if (!stored?.[RESUME_KEY]?.data) {
+      status.textContent = "Choose a resume file first (see box below), then click Upload Resume.";
+      if (resumePickBtn) resumePickBtn.focus();
+      return;
+    }
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) { status.textContent = "No active tab."; return; }
+    // Ensure content script is present in every frame.
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["content.js"] });
+    } catch (e) { /* already injected or restricted page */ }
+    let results = [];
+    try {
+      const execResults = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: () => (typeof window.__qja_uploadResume === "function"
+          ? window.__qja_uploadResume({ force: true })
+          : Promise.resolve(null)),
+      });
+      results = (execResults || []).map((r) => r?.result).filter(Boolean);
+    } catch (e) { /* executeScript blocked — fall back to messaging */ }
+    if (!results.length) {
+      try {
+        const r = await chrome.tabs.sendMessage(tab.id, { action: "UPLOAD_RESUME", force: true });
+        if (r) results = [r];
+      } catch (e) { /* ignore */ }
+    }
+    const hit = results.find((r) => r?.attached);
+    if (hit) {
+      status.textContent = `Resume attached ✓ (${hit.name})`;
+      return;
+    }
+    if (results.some((r) => r?.reason === "no-upload-field")) {
+      status.textContent = "No resume upload field found on this page.";
+    } else if (results.some((r) => r?.reason === "bad-resume")) {
+      status.textContent = "Saved resume could not be read — choose it again below.";
+    } else if (results.some((r) => r?.reason === "attach-failed")) {
+      status.textContent = "Found an upload field but could not attach the resume.";
+    } else if (results.some((r) => r?.reason === "no-resume")) {
+      status.textContent = "Choose a resume file first (see box below), then click Upload Resume.";
+    } else {
+      status.textContent = "Could not upload resume here (try reloading the page).";
+    }
+  } catch (e) {
+    status.textContent = "Could not upload resume here (try reloading the page).";
+  }
+});
+
 document.getElementById("fillBtn").addEventListener("click", async () => {
   status.textContent = "Filling…";
   try {
@@ -346,6 +417,7 @@ document.getElementById("fillBtn").addEventListener("click", async () => {
           noProfile: acc.noProfile && r.noProfile,
         }), { filled: 0, skipped: 0, total: 0, details: [], noProfile: true });
         if (res.total > 0) res.noProfile = false;
+        res.resume = pickResumeResult(frames);
       }
     } catch (e) { /* executeScript blocked — fall back to messaging */ }
     if (!res) {
@@ -356,9 +428,13 @@ document.getElementById("fillBtn").addEventListener("click", async () => {
       if (firstRunHint) firstRunHint.style.display = "block";
       if (detailsEl) detailsEl.open = true;
       status.textContent = "No saved info — fill above and click Save info first.";
-    } else status.textContent = res?.filled
-      ? `Filled ${res.filled} field(s) ✓ (${res.skipped || 0} already had values)`
-      : "No matching fields found on this page.";
+    } else {
+      const parts = [];
+      if (res?.filled) parts.push(`Filled ${res.filled} field(s) ✓${res.skipped || 0 ? ` (${res.skipped} already had values)` : ""}`);
+      const resumeMsg = resumeSummary(res?.resume);
+      if (resumeMsg) parts.push(resumeMsg);
+      status.textContent = parts.length ? parts.join(" · ") : "No matching fields found on this page.";
+    }
   } catch (e) {
     status.textContent = "Could not fill here (try reloading the page).";
   }
