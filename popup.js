@@ -21,6 +21,18 @@ const detailsEl = document.getElementById("profileDetails");
 const firstRunHint = document.getElementById("firstRunHint");
 const draftHint = document.getElementById("draftHint");
 
+// Saved resume (base64 in chrome.storage.local under a meta key so the
+// profile readers ignore it). Picked once in the popup, reused on every page.
+const RESUME_KEY = "__qja_resume";
+const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+const resumeFile = document.getElementById("resumeFile");
+const resumePickBtn = document.getElementById("resumePickBtn");
+const resumeRemoveBtn = document.getElementById("resumeRemoveBtn");
+const resumeName = document.getElementById("resumeName");
+const resumeHint = document.getElementById("resumeHint");
+const RESUME_HINT_DEFAULT = resumeHint ? resumeHint.textContent : "";
+let savedResume = null;
+
 // Pop-out mode: when opened as a full tab (?popout=1) the page persists
 // across tab/window switches, so copy-paste never closes it.
 try {
@@ -94,7 +106,67 @@ for (const [key, label] of FIELDS) {
 }
 
 function isEmptyProfile(obj) {
-  return !obj || !Object.values(obj).some((v) => typeof v === "string" ? v.trim() !== "" : v != null && v !== "");
+  return !obj || !Object.entries(obj).some(([k, v]) =>
+    !k.startsWith("__") && (typeof v === "string" ? v.trim() !== "" : v != null && v !== "")
+  );
+}
+
+function formatBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderResume() {
+  if (!resumeName) return;
+  if (savedResume && savedResume.name) {
+    const size = formatBytes(savedResume.size);
+    resumeName.textContent = size ? `${savedResume.name} · ${size}` : savedResume.name;
+    resumeName.title = savedResume.name;
+    resumeName.classList.remove("empty");
+    if (resumeRemoveBtn) resumeRemoveBtn.hidden = false;
+    if (resumePickBtn) resumePickBtn.textContent = "Replace";
+  } else {
+    resumeName.textContent = "No resume selected";
+    resumeName.title = "";
+    resumeName.classList.add("empty");
+    if (resumeRemoveBtn) resumeRemoveBtn.hidden = true;
+    if (resumePickBtn) resumePickBtn.textContent = "Choose file";
+  }
+}
+
+async function loadResume() {
+  try {
+    const stored = await chrome.storage.local.get(RESUME_KEY);
+    savedResume = stored?.[RESUME_KEY] || null;
+  } catch (e) { savedResume = null; }
+  renderResume();
+}
+
+function guessMime(name) {
+  const ext = (String(name).split(".").pop() || "").toLowerCase();
+  return {
+    pdf: "application/pdf",
+    doc: "application/msword",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    rtf: "application/rtf",
+    txt: "text/plain",
+    odt: "application/vnd.oasis.opendocument.text",
+  }[ext] || "application/octet-stream";
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const comma = dataUrl.indexOf(",");
+      resolve(comma >= 0 ? dataUrl.slice(comma + 1) : "");
+    };
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.readAsDataURL(file);
+  });
 }
 
 async function loadProfile() {
@@ -129,7 +201,46 @@ async function loadProfile() {
   return { stored, firstRun };
 }
 loadProfile();
+loadResume();
 form.addEventListener("input", scheduleDraftSave);
+
+resumePickBtn?.addEventListener("click", () => resumeFile?.click());
+
+resumeFile?.addEventListener("change", async () => {
+  const file = resumeFile.files?.[0];
+  resumeFile.value = ""; // allow re-picking the same file later
+  if (!file) return;
+  if (file.size > MAX_RESUME_BYTES) {
+    if (resumeHint) resumeHint.textContent = `Resume is too large (${formatBytes(file.size)}). Max 10 MB.`;
+    return;
+  }
+  if (resumeHint) resumeHint.textContent = "Saving resume…";
+  try {
+    const data = await readFileAsBase64(file);
+    if (!data) throw new Error("empty file");
+    const resume = {
+      name: file.name || "resume.pdf",
+      type: file.type || guessMime(file.name || ""),
+      size: file.size,
+      lastModified: file.lastModified || Date.now(),
+      data,
+      savedAt: Date.now(),
+    };
+    await chrome.storage.local.set({ [RESUME_KEY]: resume });
+    savedResume = resume;
+    renderResume();
+    if (resumeHint) resumeHint.textContent = `Saved ✓ ${file.name} — auto-attached when you fill or click Upload Resume.`;
+  } catch (e) {
+    if (resumeHint) resumeHint.textContent = "Could not save resume — try a smaller file or check browser storage.";
+  }
+});
+
+resumeRemoveBtn?.addEventListener("click", async () => {
+  try { await chrome.storage.local.remove(RESUME_KEY); } catch (e) {}
+  savedResume = null;
+  renderResume();
+  if (resumeHint) resumeHint.textContent = RESUME_HINT_DEFAULT;
+});
 
 // Persistent surfaces: pop-out tab and side panel stay open while the user
 // copies data from other tabs/windows (extension popups always close on blur).
@@ -183,7 +294,13 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
 });
 
 document.getElementById("clearBtn").addEventListener("click", async () => {
+  // Clear saved profile info but keep the chosen resume file.
+  let keepResume = null;
+  try { keepResume = (await chrome.storage.local.get(RESUME_KEY))[RESUME_KEY] || null; } catch (e) {}
   await chrome.storage.local.clear();
+  if (keepResume) {
+    try { await chrome.storage.local.set({ [RESUME_KEY]: keepResume }); } catch (e) {}
+  }
   await sessionClear();
   document.querySelectorAll("[data-key]").forEach((el) => (el.value = ""));
   if (draftHint) draftHint.style.display = "none";

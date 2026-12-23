@@ -6,8 +6,6 @@
     body { width: 340px; font-family: system-ui, sans-serif; margin: 0; padding: 14px; }
     h2 { margin: 0 0 4px; font-size: 16px; }
     p.sub { margin: 0 0 10px; color: #555; font-size: 12px; }
-    #fillBtn { width: 100%; padding: 10px; font-size: 15px; font-weight: 700; background: #16a34a; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
-    #fillBtn:hover { background: #15803d; }
     #status { margin-top: 8px; font-size: 13px; min-height: 18px; }
     details { margin-top: 10px; }
     summary { cursor: pointer; font-size: 13px; font-weight: 600; }
@@ -24,6 +22,19 @@
     #draftHint { display: none; margin: 6px 0 0; font-size: 11px; color: #64748b; }
     body.popout { width: auto; max-width: 640px; margin: 0 auto; padding: 24px; }
     body.popout .grid { grid-template-columns: 1fr 1fr 1fr; }
+    .actions { display: flex; gap: 6px; }
+    .actions button { flex: 1; padding: 10px 6px; font-size: 14px; font-weight: 700; border: 0; border-radius: 8px; cursor: pointer; }
+    #fillBtn { background: #16a34a; color: #fff; }
+    #fillBtn:hover { background: #15803d; }
+    #uploadResumeBtn { background: #2563eb; color: #fff; }
+    #uploadResumeBtn:hover { background: #1d4ed8; }
+    .resume-box { margin-top: 10px; padding: 8px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; }
+    .resume-row { display: flex; align-items: center; gap: 6px; }
+    #resumeName { flex: 1; min-width: 0; font-size: 12px; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #resumeName.empty { color: #94a3b8; font-style: italic; }
+    .minibtn { padding: 4px 8px; font-size: 11px; font-weight: 600; background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+    .minibtn:hover { background: #e2e8f0; }
+    #resumeHint { margin: 6px 0 0; font-size: 11px; color: #64748b; }
   </style>
 </head>
 <body>
@@ -34,8 +45,21 @@
     <button class="toolbtn" id="sidePanelBtn" title="Keep this open in the side panel while you browse other tabs">📌 Side panel</button>
   </div>
   <div id="firstRunHint">Welcome! Fill in your details once below and click <b>Save info</b>. Next time just click <b>Start Filling</b>.</div>
-  <button id="fillBtn">Start Filling</button>
+  <div class="actions">
+    <button id="fillBtn">Start Filling</button>
+    <button id="uploadResumeBtn">Upload Resume</button>
+  </div>
   <div id="status"></div>
+
+  <div class="resume-box">
+    <div class="resume-row">
+      <span id="resumeName" class="empty">No resume selected</span>
+      <button type="button" class="minibtn" id="resumePickBtn">Choose file</button>
+      <button type="button" class="minibtn" id="resumeRemoveBtn" hidden>Remove</button>
+    </div>
+    <input type="file" id="resumeFile" accept=".pdf,.doc,.docx,.rtf,.txt,.odt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+    <p id="resumeHint">Pick your resume once — stored only in this browser, then auto-attached by Start Filling or Upload Resume. PDF/DOC/DOCX up to 10 MB.</p>
+  </div>
 
   <details id="profileDetails" open>
     <summary>My info (saved in this browser)</summary>
