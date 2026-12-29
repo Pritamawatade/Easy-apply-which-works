@@ -25,7 +25,7 @@ Works on **Workday, Greenhouse, Lever, SmartRecruiters** and most custom job for
 - **Smart field matching** — recognizes labels, placeholders, `autocomplete` attributes and nearby text.
 - **Modern site support** — plain HTML, React / Angular / Vue apps, Shadow DOM, custom elements and iframes.
 - **All frames filled** — handles forms embedded inside iframes.
-- **Space-safe popup** — *Open in tab* or *Side panel* keeps the UI open while you switch windows, and unsaved typing is auto-saved as a draft.
+- **Stays open when you need it** — *Open in tab* or *Side panel* keeps the UI open while you switch windows, and unsaved typing is auto-saved as a draft.
 - **Keyboard shortcuts** — `Alt+Shift+F` to fill, `Alt+Shift+A` to open the popup.
 
 ## Install
@@ -34,7 +34,7 @@ Takes under a minute. No build step, no dependencies.
 
 1. Clone the repo:
    ```bash
-   git clone https://github.com/Pritamawatade/autofill_extension.git
+   git clone https://github.com/Pritamawatade/Easy-apply-which-works.git
    cd autofill_extension
    ```
 2. Open `chrome://extensions` in Chrome (or any Chromium browser: Edge, Brave, Arc).
