@@ -4,7 +4,9 @@
   <meta charset="utf-8" />
   <style>
     body { width: 340px; font-family: system-ui, sans-serif; margin: 0; padding: 14px; }
-    h2 { margin: 0 0 4px; font-size: 16px; }
+    .header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .header img { width: 28px; height: 28px; display: block; }
+    h2 { margin: 0; font-size: 16px; }
     p.sub { margin: 0 0 10px; color: #555; font-size: 12px; }
     #status { margin-top: 8px; font-size: 13px; min-height: 18px; }
     details { margin-top: 10px; }
@@ -38,7 +40,10 @@
   </style>
 </head>
 <body>
-  <h2>Quick Job Apply Autofill</h2>
+  <div class="header">
+    <img src="icons/icon48.png" alt="" />
+    <h2>Quick Job Apply Autofill</h2>
+  </div>
   <p class="sub">Open any job form (Workday, Greenhouse, Lever…), then click below.</p>
   <div class="toolbar">
     <button class="toolbtn" id="popoutBtn" title="Open in a persistent tab — it won't close while you copy-paste">↗ Open in tab</button>
