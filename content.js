@@ -17,7 +17,7 @@
     { key: "phone", keys: ["phone", "mobile", "cell", "tel", "telephone", "contact number", "phone number", "mobile number", "telefon", "handy"] },
     { key: "street", keys: ["street", "address line 1", "address1", "address line1", "address 1"] },
     { key: "address", keys: ["address", "street address", "mailing address", "permanent address", "current address", "location address", "address line", "place of residence", "residence"] },
-    { key: "city", keys: ["city", "town", "suburb", "ort", "stadt"] },
+    { key: "city", keys: ["current location", "present location", "city", "town", "suburb", "ort", "stadt"] },
     { key: "state", keys: ["state", "province", "region"] },
     { key: "zip", keys: ["zip", "postal", "postcode", "post code", "zip code", "pin code", "pincode", "plz"] },
     { key: "country", keys: ["country", "nationality", "citizenship", "land"] },
@@ -26,9 +26,9 @@
     { key: "jobTitle", keys: ["job title", "current title", "designation", "position title", "role title", "title/position"] },
     { key: "company", keys: ["current company", "current employer", "employer", "organization", "organisation", "company name", "present employer"] },
     { key: "experience", keys: ["experience", "years of experience", "total experience", "work experience", "yrs of exp"] },
-    { key: "currentCTC", keys: ["current ctc", "current salary", "present ctc", "current compensation"] },
-    { key: "expectedCTC", keys: ["expected ctc", "expected salary", "desired salary", "salary expectation", "expected compensation"] },
-    { key: "noticePeriod", keys: ["notice period", "notice", "joining", "availability"] },
+    { key: "currentCTC", keys: ["current ctc", "current salary", "present ctc", "current compensation", "current pay", "current package", "present salary", "last drawn salary", "current cost to company", "ctc"] },
+    { key: "expectedCTC", keys: ["expected ctc", "expected salary", "desired salary", "salary expectation", "expected compensation", "expected cost to company", "desired compensation", "expected package", "expected pay", "salary requirements"] },
+    { key: "noticePeriod", keys: ["notice period", "notice", "joining", "availability", "how soon", "when can you start", "when can you join", "time to join"] },
     { key: "authorization", keys: ["work authorization", "authorization to work", "authorized to work", "legally authorized", "right to work", "work permit", "visa status", "visa type", "visa sponsorship", "require sponsorship", "need sponsorship", "sponsorship required", "work authorization status"] },
     { key: "linkedin", keys: ["linkedin", "linked-in"] },
     { key: "github", keys: ["github", "git hub"] },
@@ -64,6 +64,8 @@
   function norm(s) {
     return (s || "")
       .toString()
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .replace(/([a-zA-Z])([0-9])/g, "$1 $2")
       // split camelCase: firstName -> first Name
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .toLowerCase()
@@ -73,6 +75,12 @@
       .trim();
   }
 
+  const controlSelector = [
+    "input:not([type=hidden])", "textarea", "select", "[contenteditable]",
+    "[role=textbox]", "[role=combobox]", "[role=spinbutton]", "[role=searchbox]",
+    "[role=listbox]", "[aria-haspopup=listbox]", "[role=radiogroup]", "fieldset:has(input[type=radio])"
+  ].join(", ");
+
   // ---- Deep DOM traversal (pierces nested Shadow DOM) ----
   function deepCollectFillable(root, out, depth, seen) {
     if (!root || depth > 20) return out;
@@ -81,16 +89,11 @@
     let els = [];
     try {
       if (root.querySelectorAll) {
-        els = root.querySelectorAll(
-          "input, textarea, select, [contenteditable], [role='textbox'], [role='combobox'], [role='searchbox']"
-        );
+        els = root.querySelectorAll(controlSelector);
       }
     } catch (e) { /* ignore */ }
     for (const el of els) {
       if (!seen.has(el)) { seen.add(el); out.push(el); }
-      // Nested shadow roots on the element itself or its descendants are
-      // covered by the recursive walk below; handle element's own root here.
-      if (el.shadowRoot) deepCollectFillable(el.shadowRoot, out, depth + 1, seen);
     }
     // Walk every descendant's shadowRoot (covers custom elements like
     // SmartRecruiters' SPL-INPUT, SPL-DROPZONE wrappers, etc.)
@@ -133,135 +136,122 @@
     } catch (e) { return ""; }
   }
 
-  // Gather every textual signal for an element (light DOM + shadow context).
+  const fieldHints = ["placeholder", "aria-placeholder", "title", "data-label", "data-placeholder",
+    "data-automation-id", "data-testid", "data-test", "data-qa", "data-field", "data-name",
+    "formcontrolname", "ng-model", "name", "id", "class"];
+
   function signalsFor(el) {
-    const parts = [];
-    const push = (v) => { const n = norm(v); if (n) parts.push(n); };
-    try {
-      push(el.name); push(el.id); push(el.placeholder);
-      push(el.getAttribute && el.getAttribute("aria-label"));
-      push(el.getAttribute && el.getAttribute("aria-placeholder"));
-      push(el.getAttribute && el.getAttribute("title"));
-      push(el.getAttribute && el.getAttribute("data-automation-id"));
-      push(el.getAttribute && el.getAttribute("data-testid"));
-      push(el.getAttribute && el.getAttribute("data-test"));
-      push(el.getAttribute && el.getAttribute("data-qa"));
-      push(el.getAttribute && el.getAttribute("data-field"));
-      push(el.getAttribute && el.getAttribute("data-name"));
-      push(el.getAttribute && el.getAttribute("name"));
-      // class hints like "first-name-input" (low quality, but helps custom els)
-      if (el.className && typeof el.className === "string") {
-        for (const c of el.className.split(/\s+/).slice(0, 8)) {
-          if (/name|mail|phone|tel|city|country|addr|city|zip|post|gender|company|linkedin|github|skill/i.test(c)) push(c);
+    const labels = [], hints = [], context = [];
+    const add = (list, value) => {
+      const normalized = norm(value);
+      if (normalized) list.push(normalized);
+    };
+    for (const node of [el, ...getRootHostChain(el)]) {
+      const root = node.getRootNode();
+      for (const label of node.labels || []) add(labels, textOf(label));
+      if (node.id && !node.labels) {
+        add(labels, textOf(root.querySelector(`label[for="${CSS.escape(node.id)}"]`)));
+      }
+      if (!node.labels?.length) add(labels, textOf(node.closest("label")));
+      add(labels, node.getAttribute("aria-label"));
+      add(labels, node.getAttribute("label"));
+      const ids = node.getAttribute("aria-labelledby")?.split(/\s+/) || [];
+      add(labels, ids.map(id => textOf(root.getElementById(id) || document.getElementById(id))).join(" "));
+      for (const attr of fieldHints) add(hints, node.getAttribute(attr));
+      if (node.localName.includes("-")) add(hints, node.localName);
+      add(hints, node.assignedSlot?.name);
+      add(context, node.getAttribute("aria-description"));
+      for (const id of node.getAttribute("aria-describedby")?.split(/\s+/) || []) {
+        add(context, textOf(root.getElementById(id)));
+      }
+
+      if (node.matches("fieldset")) add(labels, textOf(node.querySelector("legend")));
+      const question = node.closest(".application-question");
+      if (question) {
+        add(labels, textOf(question.querySelector(".application-label")));
+        continue;
+      }
+      // Stay inside a single field. Never borrow text from a neighboring control.
+      let child = node.assignedSlot || node;
+      for (let depth = 0; depth < 5; depth++) {
+        const parent = child.parentElement;
+        if (!parent || parent.matches("body, html, main")) break;
+        const others = [...parent.querySelectorAll(controlSelector)].some(other =>
+          other !== node && !other.contains(node) && !node.contains(other));
+        if (others || parent.matches("form")) {
+          const prev = child.previousElementSibling;
+          if (prev && !prev.matches(controlSelector) && !prev.querySelector(controlSelector)
+            && (!prev.htmlFor || prev.htmlFor === node.id)) {
+            const target = prev.matches("label, [class*=label i], [class*=question i]") ? labels : context;
+            add(target, textOf(prev));
+          }
+          break;
         }
+        for (const sibling of parent.childNodes) {
+          if (sibling === child || sibling.nodeType === 8) continue;
+          if (sibling.matches?.("script, style, option, [role=option], [hidden], [aria-hidden=true]")) continue;
+          if (sibling.htmlFor && sibling.htmlFor !== node.id) continue;
+          const target = sibling.matches?.("label, legend, [class*=label i], [class*=question i], [slot=label]") ? labels : context;
+          add(target, textOf(sibling));
+        }
+        child = parent;
       }
-      push(el.autocomplete);
-      push(el.getAttribute && el.getAttribute("autocomplete"));
-      push(el.type);
-      push(el.inputMode);
-
-      const doc = el.ownerDocument || document;
-
-      // <label for="id">
-      if (el.id) {
-        try {
-          const lbl = doc.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-          if (lbl) push(lbl.innerText);
-        } catch (e) { /* bad id */ }
-      }
-      // wrapping label
-      const wrap = el.closest && el.closest("label");
-      if (wrap) push(textOf(wrap));
-      // aria-labelledby
-      const labelledby = el.getAttribute && el.getAttribute("aria-labelledby");
-      if (labelledby) {
-        labelledby.split(/\s+/).forEach((id) => {
-          const n = (el.getRootNode && el.getRootNode().getElementById)
-            ? el.getRootNode().getElementById(id)
-            : doc.getElementById(id);
-          if (n) push(textOf(n));
-        });
-      }
-      // slot: label text is often slotted light-DOM content
-      if (el.assignedSlot) {
-        push(el.assignedSlot.name);
-        const slotParent = el.assignedSlot.closest && el.assignedSlot.closest("label, div, span");
-        if (slotParent) push(textOf(slotParent));
-      }
-      // nearby text in same root: parent row / previous sibling
-      const parent = el.closest && el.closest("div, li, tr, fieldset, section, article");
-      if (parent) {
-        const labelEl = parent.querySelector && parent.querySelector("label, legend, span, div");
-        if (labelEl && labelEl !== el && !labelEl.contains(el)) push(textOf(labelEl));
-        else push(textOf(parent).split("\n")[0]);
-      }
-      const prev = el.previousElementSibling;
-      if (prev) push(textOf(prev));
-
-      // Shadow host chain: attributes + light-DOM context of each host
-      for (const host of getRootHostChain(el)) {
-        push(host.getAttribute && host.getAttribute("label"));
-        push(host.getAttribute && host.getAttribute("name"));
-        push(host.getAttribute && host.getAttribute("data-test"));
-        push(host.getAttribute && host.getAttribute("data-testid"));
-        push(host.getAttribute && host.getAttribute("data-automation-id"));
-        push(host.tagName);
-        // host's parent row text (where SmartRecruiters puts the <slot> label)
-        const hParent = host.parentElement;
-        if (hParent) push(textOf(hParent).split("\n")[0]);
-        const hPrev = host.previousElementSibling;
-        if (hPrev) push(textOf(hPrev));
-      }
-    } catch (e) { /* ignore DOM quirks */ }
-
-    return parts.filter(Boolean);
+    }
+    return { labels, hints, context };
   }
 
-  function matchField(el, profile) {
-    // 1. autocomplete attribute wins
-    const ac = norm(el.autocomplete || (el.getAttribute && el.getAttribute("autocomplete")) || "");
-    if (ac) {
-      for (const token of ac.split(" ")) {
-        if (AUTOCOMPLETE_MAP[token] && profile[AUTOCOMPLETE_MAP[token]]) return AUTOCOMPLETE_MAP[token];
-      }
-    }
-    // 2. input type=email/tel
-    const type = (el.type || "").toLowerCase();
-    if (type === "email" && profile.email) return "email";
-    if (type === "tel" && profile.phone) return "phone";
-    const sigParts = signalsFor(el);
-    const sigJoined = sigParts.join(" | ");
-    if ((type === "date" || (el.placeholder && (el.placeholder.includes("DD") || el.placeholder.includes("YYYY"))))) {
-      const sig = sigJoined;
-      if (/dob|birth|bday/.test(sig) && profile.dob) return "dob";
-    }
+  const definitions = [...FIELDS, ...FALLBACKS].map(({ key, keys }) => ({
+    key, keys: keys.map(norm)
+  }));
 
-    // 3. keyword match against combined signals
-    const sig = " " + sigJoined + " ";
-    const allDefs = [...FIELDS, ...FALLBACKS];
-    let best = null, bestLen = 0;
-    for (const def of allDefs) {
-      if (profile[def.key] == null || profile[def.key] === "") continue;
-      for (const kw of def.keys) {
-        const k = norm(kw);
-        if (sig.includes(" " + k + " ") || sig.includes(" " + k.replace(/ /g, "") + " ") || sig === ` ${k} `) {
-          if (k.length > bestLen) { best = def.key; bestLen = k.length; }
-        } else if (k.length >= 5 && sig.includes(k) && k.length > bestLen) {
-          const compact = sig.replace(/ /g, "");
-          if (compact.includes(k.replace(/ /g, ""))) { best = def.key; bestLen = k.length; }
+  function matchField(el, signals) {
+    const { labels, hints, context } = signals;
+    const ac = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+    const native = ac.map(token => AUTOCOMPLETE_MAP[token]).find(Boolean);
+    const type = el.type;
+    if (type === "email") return "email";
+    const phoneInput = type === "tel" && !/ctc|salary|notice|compensation|experience/.test(
+      [...labels, ...hints, ...context].join(" ")
+    );
+    if (phoneInput) return "phone";
+    for (const group of [labels, hints, context]) {
+      const text = group.join(" ");
+      const special = matchJobQuestion(text);
+      if (special !== undefined) return special;
+      if (group === hints && native) return native;
+
+      let best = null, length = 0;
+      for (const signal of group) {
+        const words = ` ${signal} `;
+        for (const def of definitions) {
+          for (const key of def.keys) {
+            if (key.length > length && (words.includes(` ${key} `) || words.includes(` ${key.replace(/ /g, "")} `))) {
+              best = def.key;
+              length = key.length;
+            }
+          }
         }
       }
+      if (best) return best;
+      if (group.some(signal => /^(?:your |applicant |candidate )?name$/.test(signal))) return "fullName";
     }
+    return null;
+  }
 
-    // 4. "confirm email" style second field -> same email value
-    if (!best && /confirm|retype|re enter|repeat/.test(sig) && /e.?mail/.test(sig.replace(/ /g, "")) && profile.email) {
-      return "email";
+  function matchJobQuestion(text) {
+    const pay = /\b(ctc|salary|compensation|remuneration|pay|package|cost to company)\b/.test(text)
+      || /(?:current|expected|present|desired|last|target|exp|curr)ctc|ctc(?:expected|current|exp|curr)/.test(text);
+    if (pay) {
+      if (/\b(?:breakdown|negotiable|proof|payslip|increase|hike|percentage)\b/.test(text)) return null;
+      if (/expect|desired|target|preferred|requirement|\bexp\b|expctc|ctcexp/.test(text)) return "expectedCTC";
+      if (/\b(current|present|last|existing|curr|actual)\b|curr(?:ent)?ctc/.test(text)) return "currentCTC";
+      if (/\bctc\b/.test(text)) return "currentCTC";
     }
-
-    // 5. Bare generic "name" -> fullName (only if nothing else matched)
-    if (!best && /\bname\b/.test(sig) && profile.fullName) return "fullName";
-
-    return best;
+    if (/notice\s*period|\bnotice\b|\bjoining\b|how soon .*join|when can you (?:start|join)/.test(text)) {
+      if (/\b(date|serving|negotiable|buyout)\b/.test(text)) return null;
+      return "noticePeriod";
+    }
+    return undefined;
   }
 
   function fire(el, type, Ctor, init) {
@@ -273,7 +263,59 @@
     }
   }
 
-  function setValue(el, value) {
+  function noticeDays(value) {
+    const text = String(value).trim().toLowerCase();
+    if (/^(?:immediate(?:ly)?(?: joiner| joining)?|no notice(?: period)?|available immediately|asap)$/.test(text)) return 0;
+    const match = text.match(/^(\d+)\s*(days?|d|weeks?|wks?|months?|mos?)?(?:\s+notice(?: period)?)?$/);
+    if (!match) return null;
+    const unit = match[2] || "days";
+    return Number(match[1]) * (unit.startsWith("w") ? 7 : unit.startsWith("m") ? 30 : 1);
+  }
+
+  function numericValue(value, key, signals) {
+    const text = String(value).trim();
+    const units = [...signals.labels, ...signals.hints, ...signals.context].join(" ");
+    if (key === "noticePeriod") {
+      const days = noticeDays(text);
+      if (days === null) return "";
+      const divisor = /\bmonths?\b/.test(units) ? 30 : /\bweeks?\b/.test(units) ? 7 : 1;
+      return String(days / divisor);
+    }
+    if (key === "currentCTC" || key === "expectedCTC") {
+      const amount = text.replace(/,/g, "").match(/^(₹|rs\.?|inr|\$)?\s*(\d+(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|k|inr|rs\.?)?$/i);
+      if (!amount) return "";
+      const unit = (amount[3] || amount[1])?.toLowerCase();
+      const lakhs = /\b(?:lpa|lakhs?|lacs?)\b/.test(units);
+      if (unit === "$" && (lakhs || /\b(?:inr|rupees?)\b/.test(units))) return "";
+      const multiplier = !unit ? 1 : unit === "k" ? 1000 : unit.startsWith("l") ? 100000 : 1;
+      return String(Number(amount[2]) * multiplier / (lakhs && unit ? 100000 : 1));
+    }
+    if (key === "experience") return text.match(/^(\d+(?:\.\d+)?)\s*(?:years?|yrs?)?$/i)?.[1] || "";
+    return text;
+  }
+
+  function findChoice(options, value, key) {
+    const wanted = norm(value);
+    if (!wanted) return null;
+    const choices = options.filter(o => !o.disabled && o.getAttribute("aria-disabled") !== "true"
+      && !/^(?:select|choose|please select|please choose)\b/i.test(o.textContent.trim()));
+    const label = o => o.label || o.getAttribute("aria-label") || textOf(o.labels?.[0]) || textOf(o);
+    const exact = choices.find(o => norm(label(o)) === wanted);
+    if (exact) return exact;
+    if (key === "noticePeriod") {
+      const days = noticeDays(value);
+      return days === null ? null : choices.find(o => noticeDays(label(o)) === days);
+    }
+    const byValue = choices.find(o => o.value && norm(o.value) === wanted);
+    if (byValue) return byValue;
+    const partial = choices.filter(o => {
+      const text = norm(label(o));
+      return text && ` ${text} `.includes(` ${wanted} `);
+    });
+    return partial.length === 1 ? partial[0] : null;
+  }
+
+  async function setValue(el, value, key, signals) {
     const tag = el.tagName;
     if (tag === "SELECT") {
       const opts = [...el.options];
@@ -305,23 +347,51 @@
         }
         return any;
       }
-      const lv = norm(value);
-      let hit = opts.find((o) => norm(o.text) === lv || norm(o.value) === lv)
-        || opts.find((o) => { const t = norm(o.text); return t && (t.includes(lv) || lv.includes(t)); });
+      const hit = findChoice(opts, value, key);
       if (hit) {
         el.focus && el.focus();
-        el.value = hit.value;
+        el.selectedIndex = hit.index;
         fire(el, "input", InputEvent, { data: value });
         fire(el, "change", Event);
         el.blur && el.blur();
-        return true;
+        return el.selectedIndex === hit.index;
       }
       return false;
     }
-    if (el.type === "checkbox" || el.type === "radio") return false;
+    if (el.matches("[role=radiogroup], fieldset")) {
+      const options = [...el.querySelectorAll("input[type=radio], [role=radio]")];
+      if (options.some(o => o.checked || o.getAttribute("aria-checked") === "true")) return false;
+      const hit = findChoice(options, value, key);
+      if (!hit) return false;
+      hit.click();
+      return hit.checked || hit.getAttribute("aria-checked") === "true";
+    }
     if (el.type === "file") return false;
+    if (el.matches("[role=combobox], [aria-haspopup=listbox], [role=listbox]")) {
+      const list = el.matches("[role=listbox]");
+      if (!list && el.getAttribute("aria-expanded") !== "true") el.click();
+      const root = el.getRootNode();
+      const getOptions = () => {
+        const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+        const container = id ? root.getElementById(id) || document.getElementById(id) : el;
+        return [...(container?.querySelectorAll("[role=option]") || [])];
+      };
+      let options = getOptions();
+      if (!options.length && !list) {
+        await new Promise(resolve => setTimeout(resolve, 120));
+        options = getOptions();
+      }
+      const hit = findChoice(options, value, key);
+      if (hit) {
+        hit.click();
+        return hit.getAttribute("aria-selected") === "true" || !hit.isConnected
+          || el.getAttribute("aria-expanded") === "false" || norm(el.value || textOf(el)) === norm(textOf(hit));
+      }
+      if (!list && el.getAttribute("aria-expanded") === "true") el.click();
+      if (el.tagName !== "INPUT") return false;
+    }
     // contenteditable / custom textbox roles
-    if (el.isContentEditable || el.getAttribute("contenteditable") === "true" || (el.getAttribute("role") === "textbox" && !/^(INPUT|TEXTAREA|SELECT)$/.test(tag))) {
+    if (el.isContentEditable && !/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) {
       try {
         el.focus && el.focus();
         el.textContent = value;
@@ -331,14 +401,18 @@
         return true;
       } catch (e) { return false; }
     }
-    if (!/^(INPUT|TEXTAREA)$/.test(tag)) return false;
+    if (!/^(INPUT|TEXTAREA)$/.test(tag) && !("value" in el)) return false;
+    if (el.type === "number" || el.inputMode === "numeric" || el.inputMode === "decimal"
+      || (el.type === "tel" && key !== "phone") || el.getAttribute("role") === "spinbutton") {
+      value = numericValue(value, key, signals);
+      if (!value) return false;
+    }
     if (el.disabled || el.readOnly) return false;
     try { el.focus && el.focus(); } catch (e) { /* ignore */ }
     // Framework-safe native setter (React / Angular / Vue)
     try {
-      const proto = tag === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
-        || Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      const proto = tag === "TEXTAREA" ? HTMLTextAreaElement.prototype : tag === "INPUT" ? HTMLInputElement.prototype : Object.getPrototypeOf(el);
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
       if (setter) setter.call(el, value);
       else el.value = value;
     } catch (e) {
@@ -346,11 +420,8 @@
     }
     fire(el, "input", InputEvent, { data: value });
     fire(el, "change", Event);
-    // Extra events some frameworks listen for
-    fire(el, "keydown", KeyboardEvent, { key: "a" });
-    fire(el, "keyup", KeyboardEvent, { key: "a" });
-    try { el.blur && el.blur(); } catch (e) { /* ignore */ }
-    return true;
+    el.blur?.();
+    return String(el.value) !== "";
   }
 
   async function getProfile() {
@@ -386,18 +457,8 @@
 
   // Detect numbered single-skill slots ("Skill 1", "Skill 2", "Skill one").
   // Returns the slot number, or 0 for a general skills field.
-  function numberedSkillIndex(el) {
-    const parts = [];
-    try {
-      parts.push(el.name, el.id, el.placeholder, el.getAttribute && el.getAttribute("aria-label"));
-      if (el.id) {
-        const lbl = (el.ownerDocument || document).querySelector(`label[for="${CSS.escape(el.id)}"]`);
-        if (lbl) parts.push(lbl.innerText);
-      }
-      const wrap = el.closest && el.closest("label");
-      if (wrap) parts.push(wrap.innerText);
-    } catch (e) { /* ignore */ }
-    const sig = norm(parts.filter(Boolean).join(" "));
+  function numberedSkillIndex(signals) {
+    const sig = Object.values(signals).flat().join(" ");
     const m = sig.match(/\bskill\s*([1-9])\b|\bskill\s*(one|two|three|four|five|six|seven|eight|nine)\b/);
     if (!m) return 0;
     if (m[1]) return Number(m[1]);
@@ -443,7 +504,7 @@
     let score = 0;
     const accept = ((el.getAttribute && el.getAttribute("accept")) || "").toLowerCase();
     let sig = "";
-    try { sig = signalsFor(el).join(" "); } catch (e) { /* ignore */ }
+    try { sig = Object.values(signalsFor(el)).flat().join(" "); } catch (e) { /* ignore */ }
     const all = sig + " " + accept;
     if (/resume|curriculum|\bcv\b/.test(all)) score += 20;
     if (/\.pdf\b|\bpdf\b|docx?|msword|wordprocessing/.test(all)) score += 3;
@@ -560,9 +621,15 @@
     const skillValues = (profile.skills || "").split(",").map((s) => s.trim()).filter(Boolean);
     for (const el of els) {
       try {
-        if (el.disabled || el.readOnly) continue;
+        if (el.disabled || el.readOnly || el.getAttribute("aria-disabled") === "true") continue;
+        if (el.matches("[role=listbox][id]") && el.getRootNode().querySelector(
+          `[aria-controls="${CSS.escape(el.id)}"], [aria-owns="${CSS.escape(el.id)}"]`
+        )) continue;
+        const group = el.matches("[role=radiogroup], fieldset");
+        if (!group && (el.querySelector(controlSelector) || el.shadowRoot?.querySelector(controlSelector))) continue;
         const t = (el.type || "").toLowerCase();
-        if (t === "password" || t === "hidden" || t === "submit" || t === "button" || t === "file" || t === "image") continue;
+        if (["password", "hidden", "submit", "file", "image", "reset", "radio", "checkbox"].includes(t)) continue;
+        if (t === "button" && !el.matches("[role=combobox], [aria-haspopup=listbox]")) continue;
         // skip invisible placeholders but keep shadow-DOM els (offsetParent is
         // null inside closed layouts, so only skip display:none in light DOM)
         if (el.offsetParent === null && el.tagName !== "BODY") {
@@ -572,22 +639,27 @@
           } catch (e) { /* ignore */ }
         }
         const cur = el.isContentEditable ? (el.textContent || "") : (el.value || "");
-        if (cur && el.tagName !== "SELECT") { skipped++; continue; } // don't clobber user-typed values
-        const key = matchField(el, profile);
+        if (cur && (el.tagName !== "SELECT" || el.selectedIndex > 0)) {
+          skipped++;
+          continue;
+        }
+        const signals = signalsFor(el);
+        const key = matchField(el, signals);
         if (key && profile[key]) {
           let value = profile[key];
           if (key === "skills") {
-            const slot = numberedSkillIndex(el);
+            const slot = numberedSkillIndex(signals);
             if (slot) value = skillValues[slot - 1] || "";
           }
-          if (value && setValue(el, value)) {
+          if (value && await setValue(el, value, key, signals)) {
             filled++;
+            details.push({ key, tag: el.tagName });
             try {
               el.style.outline = "2px solid #22c55e";
               setTimeout(() => { try { el.style.outline = ""; } catch (e) {} }, 2500);
             } catch (e) { /* custom els may not have style */ }
           }
-          details.push({ key, tag: el.tagName });
+
         }
       } catch (e) { /* per-field fault tolerance */ }
     }
